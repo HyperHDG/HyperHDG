@@ -277,8 +277,11 @@ def _build(work, build, name, code, cmakelists, fingerprint, cmake_args, force, 
         _run(["cmake", "-S", ".", "-B", "build", *cmake_args], work, verbose)
     # always: only the build system knows whether an edited HyperHDG header invalidates the
     # cached .so -- the fingerprint sees module.cxx and the cmake arguments, not the headers
-    # it includes. A no-op ninja build costs milliseconds.
-    _run(["cmake", "--build", "build", "--parallel"], work, verbose)
+    # it includes. A no-op ninja build costs milliseconds. A bare --parallel lets make start
+    # one job per source file at once and makes CMake ignore CMAKE_BUILD_PARALLEL_LEVEL, so that
+    # variable is passed on explicitly to bound the number of compiler processes.
+    jobs = os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "").strip()
+    _run(["cmake", "--build", "build", "--parallel", *([jobs] if jobs else [])], work, verbose)
 
     so = _find_extension(build, name)
     if so is None:
