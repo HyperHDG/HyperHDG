@@ -355,6 +355,63 @@ auto bind_python(nanobind::module_& m, const char* name)
     cls.def("finalize_step", [](GlobalLoopT& o) { o.finalize_step(); });
   }
 
+  // Nonlinear loops (GlobalLoop::Nonlinear): residual and Jacobian of the condensed system, written
+  // into caller-allocated NumPy arrays, and the state slots of the local solver.
+  if constexpr (requires(GlobalLoopT o, std::span<const Scalar> x, std::span<Scalar> r,
+                         std::span<Idx> i, std::span<Scalar> v) { o.linearize(x, r, i, i, v, 0.); })
+  {
+    using OutArr = detail::inout_array<Scalar>;
+    using OutIdx = detail::inout_array<Idx>;
+    cls.def("n_triplets", [](GlobalLoopT& o) { return o.n_triplets(); });
+    cls.def(
+      "residual",
+      [](GlobalLoopT& o, const InArr& x, OutArr& r, double t)
+      {
+        auto out = detail::as_span(r);
+        o.residual(detail::as_span(x), out, t);
+      },
+      nb::arg("x"), nb::arg("r").noconvert(), nb::arg("time") = 0.);
+    cls.def(
+      "linearize",
+      [](GlobalLoopT& o, const InArr& x, OutArr& r, OutIdx& rows, OutIdx& cols, OutArr& vals,
+         double t)
+      {
+        auto out = detail::as_span(r);
+        auto i = detail::as_span(rows);
+        auto j = detail::as_span(cols);
+        auto v = detail::as_span(vals);
+        o.linearize(detail::as_span(x), out, i, j, v, t);
+      },
+      nb::arg("x"), nb::arg("r").noconvert(), nb::arg("rows").noconvert(),
+      nb::arg("cols").noconvert(), nb::arg("vals").noconvert(), nb::arg("time") = 0.);
+  }
+  if constexpr (requires(GlobalLoopT o, std::span<Scalar> s) {
+                  o.get_state(0u, s);
+                  GlobalLoopT::n_state_dofs();
+                  GlobalLoopT::n_state_slots();
+                })
+  {
+    cls.def_static("n_state_dofs", []() { return GlobalLoopT::n_state_dofs(); });
+    cls.def_static("n_state_slots", []() { return GlobalLoopT::n_state_slots(); });
+    cls.def(
+      "get_state",
+      [](GlobalLoopT& o, unsigned int slot)
+      {
+        std::span<Scalar> view;
+        auto array = detail::new_array<Scalar>(o.n_hyEdges() * GlobalLoopT::n_state_dofs(), view);
+        o.get_state(slot, view);
+        return array;
+      },
+      nb::arg("slot"));
+    cls.def(
+      "set_state", [](GlobalLoopT& o, unsigned int slot, const InArr& values)
+      { o.set_state(slot, detail::as_span(values)); }, nb::arg("slot"), nb::arg("values"));
+  }
+  if constexpr (requires(GlobalLoopT o, std::vector<double> a) { o.solution_values(a); })
+    cls.def(
+      "solution_values", [to_numpy](GlobalLoopT& o, const std::vector<double>& a)
+      { return to_numpy(o.solution_values(a)); }, nb::arg("abscissas"));
+
   if constexpr (requires(GlobalLoopT o, std::string s) { o.plot_option(s, s); })
     cls.def(
       "plot_option", [](GlobalLoopT& o, const std::string& option, const std::string& value)
