@@ -1,0 +1,3 @@
+# Result files are not part of the repository: run_experiments.py writes them to
+# output/zakharov_kuznetsov/results/ (ignored as well). This keeps a local results/ out of git.
+results/
